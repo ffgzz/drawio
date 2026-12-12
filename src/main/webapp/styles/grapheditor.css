@@ -1024,7 +1024,8 @@ div.geFormatContainer {
 }
 
 .geSketch .geDiagramContainer:has(.geRuler),
-.geMinimal .geDiagramContainer:has(.geRuler) {
+.geMinimal .geDiagramContainer:has(.geRuler),
+.geEditor.geClassic:has(> .geHsplit[style*="display: none"]) > .geDiagramContainer:has(.geRuler) {
 	margin-left: 14px;
 }
 

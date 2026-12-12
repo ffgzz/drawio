@@ -635,21 +635,27 @@
   }
 
   // domain/drawingTypography.js
-  var EID_DRAWING_FONT_FAMILY = "ISOCPEUR,ISOCP,Arial Narrow,PingFang SC,Noto Sans SC";
+  var EID_DRAWING_FONT_FAMILY = "Arial";
   var EID_CAP_HEIGHT_RATIO = 0.716;
   var EID_PX_PER_MM = 4;
   var EID_TEXT_HEIGHT_MM = 2.5;
-  var EID_TEXT_HEIGHT_CJK_MM = 2;
   var EID_LINE_WIDTH_MM = 0.25;
-  function eidFontSizePx(capHeightMm) {
-    return Math.round(capHeightMm / EID_CAP_HEIGHT_RATIO * EID_PX_PER_MM * 100) / 100;
-  }
-  var EID_TEXT_SIZE_PX = eidFontSizePx(EID_TEXT_HEIGHT_MM);
-  var EID_TEXT_SIZE_CJK_PX = eidFontSizePx(EID_TEXT_HEIGHT_CJK_MM);
+  var EID_TEXT_SIZE_PX = Math.round(EID_TEXT_HEIGHT_MM / EID_CAP_HEIGHT_RATIO * EID_PX_PER_MM * 100) / 100;
   var EID_LINE_WIDTH_PX = EID_LINE_WIDTH_MM * EID_PX_PER_MM;
-  var CJK = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/;
-  function eidFontSizeFor(text) {
-    return CJK.test(String(text || "")) ? EID_TEXT_SIZE_CJK_PX : EID_TEXT_SIZE_PX;
+  function labelTypography(label) {
+    const family = typeof (label == null ? void 0 : label.fontFamily) === "string" ? label.fontFamily.trim() : "";
+    const height = label == null ? void 0 : label.textHeightMm;
+    const color = typeof (label == null ? void 0 : label.fontColor) === "string" ? label.fontColor.trim().toUpperCase() : "";
+    return {
+      .../^[a-zA-Z][a-zA-Z ,]{0,99}$/.test(family) ? { fontFamily: family } : {},
+      ...typeof height === "number" && Number.isFinite(height) && height > 0 ? { textHeightMm: height } : {},
+      .../^#[0-9A-F]{6}$/.test(color) ? { fontColor: color } : {}
+    };
+  }
+  function labelTypographyStyle(label) {
+    const { fontFamily, textHeightMm, fontColor } = labelTypography(label);
+    const size = textHeightMm === void 0 ? EID_TEXT_SIZE_PX : textHeightMm * EID_PX_PER_MM / EID_CAP_HEIGHT_RATIO;
+    return "fontFamily=" + (fontFamily || EID_DRAWING_FONT_FAMILY) + ";fontStyle=0;fontSize=" + size + ";" + (fontFamily ? "eidLabelFont=" + fontFamily.split(",")[0] + ";" : "") + (textHeightMm === void 0 ? "" : "eidLabelHeightMm=" + textHeightMm + ";") + (fontColor ? "fontColor=" + fontColor + ";eidLabelColor=1;" : "");
   }
 
   // domain/frameA4Geometry.js
@@ -693,8 +699,8 @@
       return "";
     }
   }
-  function makeFrameLabelStyle() {
-    return "text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontStyle=0;fontSize=" + EID_TEXT_SIZE_PX + ";fontFamily=" + EID_DRAWING_FONT_FAMILY + ";connectable=0;editable=0;movable=0;resizable=0;rotatable=0;deletable=0;pointerEvents=0;";
+  function makeFrameLabelStyle(label) {
+    return "text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;" + labelTypographyStyle(label) + (Number.isFinite(label == null ? void 0 : label.rotation) && label.rotation ? "rotation=" + label.rotation + ";" : "") + "connectable=0;editable=0;movable=0;resizable=0;rotatable=0;deletable=0;pointerEvents=0;";
   }
   function normalizeFrameConfig(raw) {
     raw = isObject(raw) ? raw : {};
@@ -775,7 +781,7 @@
     return "shape=rectangle;fillColor=#00b7c3;strokeColor=none;html=1;connectable=0;movable=0;resizable=0;rotatable=0;editable=0;deletable=0;";
   }
   function makeCabinetNameLabelStyle() {
-    return "text;html=1;horizontal=0;align=center;verticalAlign=middle;fontSize=" + EID_TEXT_SIZE_CJK_PX + ";fontFamily=" + EID_DRAWING_FONT_FAMILY + ";fontColor=#111111;whiteSpace=nowrap;overflow=visible;connectable=0;movable=0;resizable=0;rotatable=0;editable=0;deletable=0;";
+    return "text;html=1;horizontal=0;align=center;verticalAlign=middle;fontSize=" + EID_TEXT_SIZE_PX + ";fontFamily=" + EID_DRAWING_FONT_FAMILY + ";fontColor=#111111;whiteSpace=nowrap;overflow=visible;connectable=0;movable=0;resizable=0;rotatable=0;editable=0;deletable=0;";
   }
   function makeCabinetLocationLabelStyle() {
     return "text;html=1;align=left;verticalAlign=bottom;fontSize=" + EID_TEXT_SIZE_PX + ";fontFamily=" + EID_DRAWING_FONT_FAMILY + ";fontColor=#111111;whiteSpace=nowrap;overflow=visible;connectable=0;movable=0;resizable=0;rotatable=0;editable=0;deletable=0;";
@@ -2142,6 +2148,8 @@
     var height = 26;
     var align = "center";
     var boxed = false;
+    var topAligned = false;
+    var rotation = 0;
     if (isObject(raw)) {
       text = trim(raw.text || raw.label) || fallbackText;
       id = trim(raw.id || raw.key || raw.name) || fallbackId;
@@ -2151,6 +2159,8 @@
       width = Math.max(40, toInt(raw.width, width));
       height = Math.max(20, toInt(raw.height, height));
       align = normalizeLabelAlign(raw.align);
+      topAligned = raw.verticalAlign === "top";
+      rotation = toFloat(raw.rotation, 0) % 360;
       boxed = raw.boxed === true || raw.boxed === 1 || raw.boxed === "1";
     } else {
       text = trim(raw) || fallbackText;
@@ -2164,7 +2174,10 @@
       width,
       height,
       align,
-      boxed
+      boxed,
+      ...labelTypography(raw),
+      ...Number.isFinite(rotation) && rotation ? { rotation } : {},
+      ...topAligned ? { verticalAlign: "top" } : {}
     };
   }
   function normalizeLabels(rawLabels) {
@@ -3526,7 +3539,8 @@
   }
   function makeLabelStyle(label) {
     var spacing = label.align == "left" ? 0 : 2;
-    return "text;part=1;html=1;whiteSpace=wrap;overflow=visible;strokeColor=none;strokeWidth=0;fillColor=none;align=" + label.align + ";verticalAlign=middle;spacing=" + spacing + ";fontSize=" + eidFontSizeFor(label.text) + ";fontFamily=" + EID_DRAWING_FONT_FAMILY + ";fontStyle=0;rotatable=0;connectable=0;";
+    var topAligned = label.verticalAlign === "top";
+    return "text;part=1;html=1;whiteSpace=" + (topAligned ? "nowrap" : "wrap") + ";overflow=visible;strokeColor=none;strokeWidth=0;fillColor=none;align=" + label.align + ";verticalAlign=" + (topAligned ? "top" : "middle") + ";spacing=" + spacing + ";" + labelTypographyStyle(label) + (label.rotation ? "rotation=" + label.rotation + ";" : "") + "rotatable=0;connectable=0;";
   }
   function applyValueMetadata(node, spec, layout) {
     var deps = getSymbolCoreDeps();
@@ -8382,6 +8396,251 @@
     graph.addListener(mxEvent.CELLS_RESIZED, handleGraphCellsEvent);
   }
 
+  // runtime/pdfPrint.js
+  var CSS_PIXELS_PER_MM = 96 / 25.4;
+  function getPrintFrames(graph) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const frame of frameDomainApi.getAllDrawingFrames()) {
+      const geometry = graph.getModel().getGeometry(frame);
+      if (!graph.isCellVisible(frame) || !((geometry == null ? void 0 : geometry.width) > 0 && geometry.height > 0)) {
+        continue;
+      }
+      const groupId = frameDomainApi.getFrameGroupId(frame);
+      if (!groups.has(groupId)) {
+        groups.set(groupId, []);
+      }
+      groups.get(groupId).push(frame);
+    }
+    return Array.from(groups.values()).flatMap((frames) => frames.sort((a, b) => frameDomainApi.getFramePageNumber(a) - frameDomainApi.getFramePageNumber(b)));
+  }
+  function renderFrames(ui, graph, frames, targetWindow = null) {
+    var _a;
+    const scale = CSS_PIXELS_PER_MM / PX_PER_MM;
+    const preview = PrintDialog.createPrintPreview(graph, scale, null, 0, 0, 0, true);
+    preview.title = ui.getBaseFilename(true);
+    preview.pageSelector = false;
+    preview.addPageCss = false;
+    preview.defaultCss += "@media print {body > div + div {break-before: page;}}";
+    preview.getPageClassCss = (pageClass, format) => {
+      const width = format.width / CSS_PIXELS_PER_MM;
+      const height = format.height / CSS_PIXELS_PER_MM;
+      return `@page ${pageClass} {margin: 0; size: ${width}mm ${height}mm;}
+      .${pageClass} {page: ${pageClass}; width: ${width}mm; height: ${height}mm; overflow: hidden;}
+      @media print {.${pageClass} {height: calc(${height}mm - 1px);}}`;
+    };
+    const view = graph.getView();
+    const cssTransforms = graph.useCssTransforms;
+    const originalBounds = graph.getGraphBounds;
+    const { scale: viewScale, translate } = view;
+    if (cssTransforms) {
+      graph.useCssTransforms = false;
+      view.scale = 1;
+      view.translate = new mxPoint(0, 0);
+    }
+    try {
+      frames.forEach((frame, index) => {
+        const { x, y, width, height } = graph.getModel().getGeometry(frame);
+        const origin = frameDomainApi.getAbsoluteOrigin(frame);
+        const format = new mxRectangle(0, 0, width * scale, height * scale);
+        const anchor = "eid-pdf-sheet-" + (index + 1);
+        graph.getGraphBounds = () => new mxRectangle(
+          (x + origin.x + view.translate.x) * view.scale,
+          (y + origin.y + view.translate.y) * view.scale,
+          width * view.scale,
+          height * view.scale
+        );
+        if (index === 0) {
+          preview.open(null, targetWindow, true, true, anchor, format);
+        } else {
+          preview.appendGraph(graph, scale, 0, 0, true, true, anchor, format);
+        }
+        if (preview.wnd == null || !preview.wnd.document.getElementById(anchor)) {
+          throw new Error("\u65E0\u6CD5\u6253\u5F00\u5B8C\u6574\u7684\u6253\u5370\u9884\u89C8\uFF0C\u8BF7\u5141\u8BB8\u5F39\u51FA\u7A97\u53E3\u540E\u91CD\u8BD5\u3002");
+        }
+      });
+      return preview;
+    } catch (error) {
+      if (targetWindow == null) (_a = preview.wnd) == null ? void 0 : _a.close();
+      throw error;
+    } finally {
+      graph.getGraphBounds = originalBounds;
+      graph.useCssTransforms = cssTransforms;
+      view.scale = viewScale;
+      view.translate = translate;
+    }
+  }
+  function prepareEidPdfPages(ui, graph) {
+    const frames = getPrintFrames(graph);
+    const iframe = document.createElement("iframe");
+    iframe.style.display = "none";
+    document.body.appendChild(iframe);
+    try {
+      return withAllFramesExpanded(() => {
+        const target = iframe.contentWindow;
+        const doc = target.document;
+        doc.open();
+        doc.write("<!doctype html><html><head></head><body></body></html>");
+        doc.close();
+        if (frames.length > 0) {
+          renderFrames(ui, graph, frames, target);
+          return frames.map((frame, index) => {
+            var _a;
+            const { width, height } = graph.getModel().getGeometry(frame);
+            const svg = (_a = doc.getElementById("eid-pdf-sheet-" + (index + 1))) == null ? void 0 : _a.querySelector("svg");
+            if (!svg) throw new Error("\u65E0\u6CD5\u6E32\u67D3\u7B2C " + (index + 1) + " \u4E2A\u56FE\u6846\u3002");
+            return { width_mm: width / PX_PER_MM, height_mm: height / PX_PER_MM, svg: svg.outerHTML };
+          });
+        }
+        if (!graph.getChildCells(graph.getDefaultParent()).length) {
+          throw new Error("\u5F53\u524D\u753B\u5E03\u6CA1\u6709\u53EF\u5BFC\u51FA\u7684\u56FE\u7EB8\u5185\u5BB9\u3002");
+        }
+        const format = graph.pageFormat.clone();
+        format.width *= graph.pageScale;
+        format.height *= graph.pageScale;
+        const preview = PrintDialog.createPrintPreview(graph, 1, format, 0, 0, 0, true);
+        preview.pageSelector = false;
+        preview.open(null, target, true, true);
+        return Array.from(doc.body.children, (page) => {
+          const svg = page.querySelector("svg");
+          if (!svg) throw new Error("\u65E0\u6CD5\u6E32\u67D3\u56FE\u7EB8\u9875\u9762\u3002");
+          return {
+            width_mm: format.width / CSS_PIXELS_PER_MM,
+            height_mm: format.height / CSS_PIXELS_PER_MM,
+            svg: svg.outerHTML
+          };
+        });
+      });
+    } finally {
+      iframe.remove();
+    }
+  }
+  function openEidPdfPrint(ui, graph) {
+    const frames = getPrintFrames(graph);
+    if (frames.length === 0) {
+      ui.actions.get("print").funct();
+      return;
+    }
+    ui.confirm(`\u5C06 ${frames.length} \u4E2A\u56FE\u6846\u5408\u4E3A\u4E00\u4E2A PDF\u3002\u8BF7\u5728\u6253\u5370\u7A97\u53E3\u9009\u62E9\u300C\u53E6\u5B58\u4E3A PDF\u300D\u3002`, () => {
+      try {
+        withAllFramesExpanded(() => {
+          const preview = renderFrames(ui, graph, frames);
+          preview.closeDocument();
+          Graph.rewritePageLinks(preview.wnd.document, true);
+          PrintDialog.printPreview(preview);
+        });
+      } catch (error) {
+        ui.handleError(error);
+      }
+    }, null, mxResources.get("print"));
+  }
+
+  // runtime/cadCanvasLayout.js
+  function addCadCanvasLayout(graph, xml) {
+    var _a, _b;
+    const view = graph.getView();
+    const drawMatrix = view.getDrawPane().getScreenCTM();
+    if (!drawMatrix) return;
+    const toView = drawMatrix.inverse();
+    const point = (x, y) => [
+      round(x / view.scale - view.translate.x),
+      round(y / view.scale - view.translate.y)
+    ];
+    const canvas = document.createElement("canvas").getContext("2d");
+    for (const node of xml.getElementsByTagName("mxCell")) {
+      const cell = graph.getModel().getCell(node.getAttribute("id") || node.parentNode.getAttribute("id"));
+      const state = view.getState(cell);
+      if (!state) continue;
+      if (((_a = state.absolutePoints) == null ? void 0 : _a.length) >= 2 && state.absolutePoints.every(Boolean)) {
+        node.setAttribute("eidCadPolyline", JSON.stringify(state.absolutePoints.map(({ x, y }) => point(x, y))));
+      }
+      if (!canvas || !((_b = state.text) == null ? void 0 : _b.node)) continue;
+      const foreign = state.text.node.querySelector("foreignObject");
+      if (!foreign) {
+        const runs2 = svgTextRuns(state, toView, view.scale, point);
+        if (runs2.length) node.setAttribute("eidCadTextRuns", JSON.stringify(runs2));
+        continue;
+      }
+      const screen = foreign == null ? void 0 : foreign.getScreenCTM();
+      if (!screen) continue;
+      const toLocal = screen.inverse();
+      const toGraph = toView.multiply(screen);
+      const walker = document.createTreeWalker(foreign, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      const lines = [];
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const style = getComputedStyle(text.parentElement);
+        if (!text.data.trim() || style.visibility !== "visible") continue;
+        canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const font = canvas.measureText("H");
+        const fontHeight = font.fontBoundingBoxAscent + font.fontBoundingBoxDescent;
+        if (!(fontHeight > 0)) continue;
+        let offset = 0;
+        let line = null;
+        for (const character of text.data) {
+          range.setStart(text, offset);
+          offset += character.length;
+          range.setEnd(text, offset);
+          const rect = range.getBoundingClientRect();
+          if (!rect.width || !rect.height) continue;
+          const center = new DOMPoint(rect.x + rect.width / 2, rect.y + rect.height / 2).matrixTransform(toLocal);
+          const width = Math.abs(screen.a) >= Math.abs(screen.b) ? (rect.width - Math.abs(screen.c) * fontHeight) / Math.abs(screen.a) : (rect.height - Math.abs(screen.d) * fontHeight) / Math.abs(screen.b);
+          const y = center.y + (font.fontBoundingBoxAscent - font.fontBoundingBoxDescent) / 2;
+          if (!line || Math.abs(line.y - y) > 0.5) {
+            line = { value: "", left: center.x - width / 2, right: center.x + width / 2, y };
+            lines.push(line);
+          }
+          line.value += character;
+          line.right = center.x + width / 2;
+          line.font = style.fontFamily;
+          line.bold = Number(style.fontWeight) >= 600;
+          line.italic = style.fontStyle !== "normal";
+          line.color = state.style.fontColor || "#000000";
+          line.capHeight = capHeight(style, toGraph, view.scale);
+        }
+      }
+      const runs = lines.filter((line) => line.value.trim() && line.right > line.left && line.capHeight > 0).map(({ left, right, y, capHeight: capHeight2, ...run }) => {
+        const start = new DOMPoint(left, y).matrixTransform(toGraph);
+        const end = new DOMPoint(right, y).matrixTransform(toGraph);
+        return { ...run, start: point(start.x, start.y), end: point(end.x, end.y), height: round(capHeight2) };
+      });
+      if (runs.length) node.setAttribute("eidCadTextRuns", JSON.stringify(runs));
+    }
+  }
+  function svgTextRuns(state, toView, viewScale, point) {
+    const runs = [];
+    const elements = state.text.node.localName === "text" ? [state.text.node] : state.text.node.querySelectorAll("text");
+    for (const text of elements) {
+      const value = text.textContent;
+      const screen = text.getScreenCTM();
+      const length = text.getNumberOfChars();
+      if (!value.trim() || !screen || !length) continue;
+      const style = getComputedStyle(text);
+      if (style.visibility !== "visible") continue;
+      const toGraph = toView.multiply(screen);
+      const start = text.getStartPositionOfChar(0).matrixTransform(toGraph);
+      const end = text.getEndPositionOfChar(length - 1).matrixTransform(toGraph);
+      const height = capHeight(style, toGraph, viewScale);
+      if (height <= 0 || Math.hypot(end.x - start.x, end.y - start.y) <= 0.01) continue;
+      runs.push({
+        value,
+        start: point(start.x, start.y),
+        end: point(end.x, end.y),
+        height: round(height),
+        font: style.fontFamily,
+        bold: Number(style.fontWeight) >= 600,
+        italic: style.fontStyle !== "normal",
+        color: state.style.fontColor || "#000000"
+      });
+    }
+    return runs;
+  }
+  function capHeight(style, matrix, scale) {
+    return parseFloat(style.fontSize) * 0.716 * Math.hypot(matrix.c, matrix.d) / scale;
+  }
+  function round(value) {
+    return Math.round(value * 1e3) / 1e3;
+  }
+
   // runtime/hostBridge.js
   function parseHostMessage(data) {
     if (data === null) {
@@ -8466,7 +8725,7 @@
       format
     };
   }
-  function serializeGraphModelForVisio(ctx) {
+  function serializeGraphModelForVisio(ctx, includeCadLayout = false) {
     var graph = ctx.graph;
     var codec = new mxCodec(mxUtils.createXmlDocument());
     var node = codec.encode(graph.getModel());
@@ -8485,6 +8744,7 @@
     if (graph.background != null) {
       node.setAttribute("background", String(graph.background));
     }
+    if (includeCadLayout) addCadCanvasLayout(graph, node);
     return mxUtils.getXml(node);
   }
   function emitHostEvent(eventName, payload) {
@@ -9377,9 +9637,27 @@
       }
       return text.charAt(text.length - 1) === ";" ? text + FRAME_DECORATION_STYLE_FLAG + ";" : text + ";" + FRAME_DECORATION_STYLE_FLAG + ";";
     }
+    function encodeFrameLabelText(text) {
+      return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function resolveFramePageText(template, page, count) {
+      return template.replace(/\{\{@frame(Page|Count)\}\}/g, function(_, field) {
+        return String(field === "Page" ? page : count);
+      });
+    }
     function resolveAutoLabelText(frame, label) {
+      if (typeof label.pageTextTemplate === "string") {
+        return resolveFramePageText(
+          label.pageTextTemplate,
+          frameDomainApi.getFramePageNumber(frame),
+          frameDomainApi.getMaxFramePageNumberInGroup(frameDomainApi.getFrameGroupId(frame))
+        );
+      }
       if (label.auto == "pageNumber") {
         return String(frameDomainApi.getFramePageNumber(frame));
+      }
+      if (label.auto === "pageNumberAndCount") {
+        return frameDomainApi.getFramePageNumber(frame) + "/" + frameDomainApi.getMaxFramePageNumberInGroup(frameDomainApi.getFrameGroupId(frame));
       }
       if (label.auto == "pageCount") {
         return "/" + frameDomainApi.getMaxFramePageNumberInGroup(
@@ -9395,8 +9673,8 @@
       var maxX = Math.max(0, frameConfig.width - width);
       var maxY = Math.max(0, frameConfig.height - height);
       var geometry = new mxGeometry(
-        clamp2(Math.round(Number(label.x) || 0), 0, maxX),
-        clamp2(Math.round(Number(label.y) || 0), 0, maxY),
+        clamp2(label.anchored ? Number(label.x) || 0 : Math.round(Number(label.x) || 0), 0, maxX),
+        clamp2(label.anchored ? Number(label.y) || 0 : Math.round(Number(label.y) || 0), 0, maxY),
         width,
         height
       );
@@ -9404,15 +9682,22 @@
         constants.FRAME_LABEL_TAG,
         "frameTemplateLabel",
         label.id != null ? String(label.id) : "",
-        resolveAutoLabelText(frame, label)
+        encodeFrameLabelText(resolveAutoLabelText(frame, label))
       );
       var style = mxUtils.setStyle(
-        makeFrameLabelStyle(),
+        makeFrameLabelStyle(label),
         "align",
         label.align != null ? String(label.align) : "center"
       );
-      if (Number(label.fontSize) > 0) {
-        style = mxUtils.setStyle(style, "fontSize", Number(label.fontSize));
+      if (label.anchored) {
+        style = mxUtils.setStyle(style, "verticalAlign", "top");
+        style = mxUtils.setStyle(style, "spacing", 0);
+      }
+      if (label.auto === "pageNumberAndCount") {
+        value.setAttribute("autoPageNumberAndCount", "1");
+      }
+      if (typeof label.pageTextTemplate === "string") {
+        value.setAttribute("framePageTextTemplate", label.pageTextTemplate);
       }
       var fieldPath = label.fieldPath != null ? String(label.fieldPath) : "";
       var cell;
@@ -9423,6 +9708,23 @@
       cell.vertex = true;
       cell.setConnectable(false);
       return cell;
+    }
+    function refreshFramePageLabels(groupId) {
+      var total = frameDomainApi.getMaxFramePageNumberInGroup(groupId);
+      frameDomainApi.getAllDrawingFrames().forEach(function(frame) {
+        if (frameDomainApi.getFrameGroupId(frame) !== groupId) return;
+        var page = frameDomainApi.getFramePageNumber(frame);
+        for (var i = 0; i < model.getChildCount(frame); i++) {
+          var cell = model.getChildAt(frame, i);
+          var template = getAttr(cell, "framePageTextTemplate");
+          if (!template && getAttr(cell, "autoPageNumberAndCount") !== "1") continue;
+          var text = template ? encodeFrameLabelText(resolveFramePageText(template, page, total)) : page + "/" + total;
+          if (getAttr(cell, "label") === text) continue;
+          var value = model.getValue(cell).cloneNode(true);
+          value.setAttribute("label", text);
+          model.setValue(cell, value);
+        }
+      });
     }
     function resetEdgeAutoStyle(edge) {
       var style = model.getStyle(edge) || "";
@@ -9871,7 +10173,7 @@
     window.addEventListener(
       "message",
       function(evt) {
-        var _a;
+        var _a, _b;
         if (isManagedHost() && (evt.source !== window.parent || evt.origin !== managedHostOrigin())) return;
         if (validSource != null && evt.source !== validSource) {
           return;
@@ -9980,7 +10282,7 @@
           if (payload.action === "getDiagramXml") {
             evt.stopImmediatePropagation();
             postResult(evt.source, payload, {
-              xml: serializeGraphModelForVisio(ctx),
+              xml: payload.includeCadLayout === true ? withAllFramesExpanded(() => serializeGraphModelForVisio(ctx, true)) : serializeGraphModelForVisio(ctx),
               format: "xml"
             });
             return;
@@ -9997,14 +10299,14 @@
             }
             throw new Error("\u4E0D\u652F\u6301\u7684\u5BFC\u51FA\u683C\u5F0F");
           }
+          if (payload.action === "preparePdfPages") {
+            evt.stopImmediatePropagation();
+            postResult(evt.source, payload, { pdfPages: prepareEidPdfPages(ctx.ui, ctx.graph) });
+            return;
+          }
           if (payload.action === "exportPdf") {
             evt.stopImmediatePropagation();
-            var ui = ctx.ui;
-            var pdfAction = ui != null ? ui.actions.get("exportPdf") : null;
-            if (pdfAction == null) {
-              throw new Error("\u5F53\u524D\u73AF\u5883\u7F3A\u5C11 PDF \u5BFC\u51FA\u52A8\u4F5C");
-            }
-            pdfAction.funct();
+            openEidPdfPrint(ctx.ui, ctx.graph);
             return;
           }
           if (payload.action === "saveToBackend") {
@@ -10020,11 +10322,12 @@
           }
           if (payload.action === "ping") {
             evt.stopImmediatePropagation();
-            postResult(evt.source, payload, {});
+            postResult(evt.source, payload, { pdfPagesSupported: true });
             return;
           }
           if (payload.action === "insertFrame" && payload.config != null) {
             evt.stopImmediatePropagation();
+            var frameModel = ctx.graph.getModel();
             var selectedFrame = resolveSelectedFrame(payload);
             commandApi.insertFrame(
               payload.config,
@@ -10038,13 +10341,13 @@
             var insertedFrame = frameDomainApi.findDrawingFrame(
               ctx.graph.getSelectionCell()
             );
-            if (insertedFrame != null && Array.isArray(payload.frameLabels) && payload.frameLabels.length > 0) {
-              var frameLabels = payload.frameLabels;
-              var insertedCells = [];
+            var frameLabels = Array.isArray(payload.frameLabels) ? payload.frameLabels : [];
+            var insertedCells = [];
+            if (insertedFrame != null && (frameLabels.length > 0 || selectedFrame != null)) {
               var labelIndex;
               runtimeState.updatingModel = true;
-              if (model2 != null) {
-                model2.beginUpdate();
+              if (frameModel != null) {
+                frameModel.beginUpdate();
               }
               try {
                 for (labelIndex = 0; labelIndex < frameLabels.length; labelIndex++) {
@@ -10057,23 +10360,26 @@
                   );
                 }
                 for (labelIndex = 0; labelIndex < insertedCells.length; labelIndex++) {
-                  if (model2 != null) {
-                    model2.add(insertedFrame, insertedCells[labelIndex]);
+                  if (frameModel != null) {
+                    frameModel.add(insertedFrame, insertedCells[labelIndex]);
                   } else {
                     insertedFrame.insert(insertedCells[labelIndex]);
                   }
                 }
+                if (frameModel != null && selectedFrame != null) {
+                  refreshFramePageLabels(frameDomainApi.getFrameGroupId(insertedFrame));
+                }
               } finally {
-                if (model2 != null) {
-                  model2.endUpdate();
+                if (frameModel != null) {
+                  frameModel.endUpdate();
                 }
                 runtimeState.updatingModel = false;
               }
             }
             if (insertedFrame != null && Array.isArray(payload.decorationCells) && payload.decorationCells.length > 0) {
               runtimeState.updatingModel = true;
-              if (model2 != null) {
-                model2.beginUpdate();
+              if (frameModel != null) {
+                frameModel.beginUpdate();
               }
               try {
                 for (var di = 0; di < payload.decorationCells.length; di++) {
@@ -10092,23 +10398,23 @@
                   );
                   decoCell.vertex = true;
                   decoCell.setConnectable(false);
-                  if (model2 != null) {
-                    model2.add(insertedFrame, decoCell);
+                  if (frameModel != null) {
+                    frameModel.add(insertedFrame, decoCell);
                   } else {
                     insertedFrame.insert(decoCell);
                   }
                 }
               } finally {
-                if (model2 != null) {
-                  model2.endUpdate();
+                if (frameModel != null) {
+                  frameModel.endUpdate();
                 }
                 runtimeState.updatingModel = false;
               }
             }
             if (insertedFrame != null && Array.isArray(payload.decorationEdges) && payload.decorationEdges.length > 0) {
               runtimeState.updatingModel = true;
-              if (model2 != null) {
-                model2.beginUpdate();
+              if (frameModel != null) {
+                frameModel.beginUpdate();
               }
               try {
                 for (var ei = 0; ei < payload.decorationEdges.length; ei++) {
@@ -10147,18 +10453,21 @@
                   );
                   edgeCell.edge = true;
                   edgeCell.setConnectable(false);
-                  if (model2 != null) {
-                    model2.add(insertedFrame, edgeCell);
+                  if (frameModel != null) {
+                    frameModel.add(insertedFrame, edgeCell);
                   } else {
                     insertedFrame.insert(edgeCell);
                   }
                 }
               } finally {
-                if (model2 != null) {
-                  model2.endUpdate();
+                if (frameModel != null) {
+                  frameModel.endUpdate();
                 }
                 runtimeState.updatingModel = false;
               }
+            }
+            if (insertedFrame != null && (insertedCells == null ? void 0 : insertedCells.length) > 0) {
+              graph.refresh(insertedFrame);
             }
             postResult(evt.source, payload, {
               frameId: insertedFrame != null ? getAttr(insertedFrame, "frameId") : "",
@@ -10208,6 +10517,32 @@
               selectedFrameId: selectedFrame2 != null ? getAttr(selectedFrame2, "frameId") : "",
               selectedGroupId: selectedFrame2 != null ? frameDomainApi.getFrameGroupId(selectedFrame2) : ""
             });
+            return;
+          }
+          if (payload.action === "clearCanvas") {
+            evt.stopImmediatePropagation();
+            if (runtimeState.hostReadonly || !graph.isEnabled() || isManagedHost() && ((_b = ctx.shipHostState) == null ? void 0 : _b.readonly) !== false) {
+              throw new Error("\u5F53\u524D\u56FE\u7EB8\u4E3A\u53EA\u8BFB\u72B6\u6001");
+            }
+            var clearModel = graph.getModel();
+            var clearRoot = clearModel.getRoot();
+            var pageCells = [];
+            for (var layerIndex = 0; layerIndex < clearModel.getChildCount(clearRoot); layerIndex++) {
+              var layer = clearModel.getChildAt(clearRoot, layerIndex);
+              pageCells = pageCells.concat(clearModel.getChildren(layer) || []);
+            }
+            if (pageCells.length > 0) {
+              var previousDeletePermission = runtimeState.allowProtectedDelete;
+              runtimeState.allowProtectedDelete = true;
+              try {
+                graph.removeCells(pageCells, true);
+                graph.clearSelection();
+              } finally {
+                runtimeState.allowProtectedDelete = previousDeletePermission;
+              }
+              graph.container.focus({ preventScroll: true });
+            }
+            postResult(evt.source, payload, { hasChanges: pageCells.length > 0 });
             return;
           }
           if (payload.action === "deleteCellForTest") {
@@ -16584,7 +16919,16 @@
     var paint = String(value || "").trim().toLowerCase();
     return paint === "white" || paint === "#fff" || paint === "#ffffff";
   }
-  function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAuthoredText) {
+  var FRAME_CAPTION_HEIGHT_MM = 1.5;
+  var FRAME_CAPTIONS = /* @__PURE__ */ new Set(["drawing name", "drawing number", "revision", "page/pages"]);
+  function isFrameCaption(element) {
+    var text = element.closest("text");
+    return text != null && FRAME_CAPTIONS.has(
+      text.textContent.trim().toLowerCase().replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/")
+    );
+  }
+  function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth) {
+    var _a, _b;
     var image = rawStyleValue(style, mxConstants.STYLE_IMAGE);
     if (image == null || image.toLowerCase().indexOf("data:image/svg+xml,") !== 0 || cell.geometry == null || !(Number(cell.geometry.width) > 0)) {
       return style;
@@ -16601,6 +16945,7 @@
       return style;
     }
     var svgRoot = documentNode.documentElement;
+    var keepsCadStyle = svgRoot.getAttribute("data-eid-cad-symbol") === "secondary-load";
     var viewBoxParts = String(svgRoot.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
     if (viewBoxParts.length !== 4 || !(viewBoxParts[2] > 0)) {
       return style;
@@ -16611,6 +16956,8 @@
     }
     var svgStrokeWidth = strokeWidth / modelScale;
     var svgFontSize = fontSize / modelScale;
+    var isFrame = ((_b = (_a = cell.value) == null ? void 0 : _a.getAttribute) == null ? void 0 : _b.call(_a, "pluginType")) === "drawingFrame";
+    var keepsFrameColors = isFrame && svgRoot.getAttribute("data-eid-preserve-colors") === "1";
     var elements = svgRoot.querySelectorAll("*");
     var i;
     for (i = 0; i < elements.length; i += 1) {
@@ -16619,7 +16966,14 @@
       var stroke = element.getAttribute("stroke");
       var inlineStroke = inlineStyle != null ? inlineStyle.getPropertyValue("stroke") : "";
       var hasStroke = isVisibleSvgPaint(stroke) || isVisibleSvgPaint(inlineStroke);
-      if (hasStroke) {
+      if (keepsCadStyle && hasStroke) {
+        element.setAttribute("stroke-width", "0.65");
+        element.setAttribute("vector-effect", "non-scaling-stroke");
+        if (inlineStyle == null ? void 0 : inlineStyle.getPropertyValue("stroke-width")) {
+          inlineStyle.setProperty("stroke-width", "0.65");
+        }
+      }
+      if (hasStroke && !keepsFrameColors) {
         if (isVisibleSvgPaint(stroke)) {
           element.setAttribute("stroke", "#000000");
         }
@@ -16627,7 +16981,7 @@
           inlineStyle.setProperty("stroke", "#000000");
         }
       }
-      if (hasStroke || element.hasAttribute("stroke-width") && String(stroke || "").toLowerCase() !== "none") {
+      if (!keepsCadStyle && (hasStroke || element.hasAttribute("stroke-width") && String(stroke || "").toLowerCase() !== "none")) {
         element.setAttribute("stroke-width", String(svgStrokeWidth));
         if (inlineStyle != null && inlineStyle.getPropertyValue("stroke-width").length > 0) {
           inlineStyle.setProperty("stroke-width", String(svgStrokeWidth));
@@ -16636,15 +16990,27 @@
       var tagName = String(element.localName || element.tagName || "").toLowerCase();
       var fill = element.getAttribute("fill");
       var inlineFill = inlineStyle != null ? inlineStyle.getPropertyValue("fill") : "";
-      if (tagName === "text") {
-        if (!keepAuthoredText) {
-          element.setAttribute("fill", "#000000");
-          element.setAttribute("font-family", "Arial");
-          element.setAttribute("font-size", String(svgFontSize));
-          element.setAttribute("font-style", "normal");
-          element.setAttribute("font-weight", "normal");
+      if (tagName === "text" || tagName === "tspan" || tagName === "textpath") {
+        if (keepsCadStyle) continue;
+        var caption = isFrame && isFrameCaption(element);
+        var textSize = caption ? svgFontSize * FRAME_CAPTION_HEIGHT_MM / EID_TEXT_HEIGHT_MM : svgFontSize;
+        if (caption && element.getAttribute("lengthAdjust") === "spacingAndGlyphs") {
+          element.removeAttribute("textLength");
+          element.removeAttribute("lengthAdjust");
         }
-      } else {
+        if (!keepsFrameColors) element.setAttribute("fill", "#000000");
+        element.setAttribute("font-family", EID_DRAWING_FONT_FAMILY);
+        element.setAttribute("font-size", String(textSize));
+        element.setAttribute("font-style", "normal");
+        element.setAttribute("font-weight", "normal");
+        if (inlineStyle != null && element.hasAttribute("style")) {
+          if (!keepsFrameColors) inlineStyle.setProperty("fill", "#000000");
+          inlineStyle.setProperty("font-family", EID_DRAWING_FONT_FAMILY);
+          inlineStyle.setProperty("font-size", textSize + "px");
+          inlineStyle.setProperty("font-style", "normal");
+          inlineStyle.setProperty("font-weight", "normal");
+        }
+      } else if (!keepsFrameColors) {
         if (isVisibleSvgPaint(fill) && !isWhiteSvgPaint(fill)) {
           element.setAttribute("fill", "#000000");
         }
@@ -16661,16 +17027,8 @@
       prefix + encodeURIComponent(standardizedSvg)
     );
   }
-  var AUTHORED_TYPE_KINDS = { frameTemplateLabel: true, frame: true };
-  var AUTHORED_PLUGIN_TYPES = { drawingFrame: true };
-  function keepsAuthoredType(cell) {
-    var value = cell != null ? cell.value : null;
-    if (value == null || typeof value.getAttribute !== "function") {
-      return false;
-    }
-    return AUTHORED_TYPE_KINDS[value.getAttribute("esKind")] === true || AUTHORED_PLUGIN_TYPES[value.getAttribute("pluginType")] === true;
-  }
   function standardizeStyle(graph, model, cell, fontSize, strokeWidth) {
+    var _a, _b;
     if (cell == null || !model.isVertex(cell) && !model.isEdge(cell)) {
       return null;
     }
@@ -16679,10 +17037,24 @@
       style,
       cell,
       fontSize,
-      strokeWidth,
-      keepsAuthoredType(cell)
+      strokeWidth
     );
     var computedStyle = graph.getCellStyle(cell) || {};
+    if (explicitStyleValue(style, "eidTemplateAnchor") === "1") {
+      style = mxUtils.setStyle(style, mxConstants.STYLE_SPACING_TOP, String(-mxText.prototype.baseSpacingTop));
+      style = mxUtils.setStyle(style, mxConstants.STYLE_SPACING_BOTTOM, String(-mxText.prototype.baseSpacingBottom));
+    }
+    var kind = (_b = (_a = cell.value) == null ? void 0 : _a.getAttribute) == null ? void 0 : _b.call(_a, "esKind");
+    var scheduleText = /-schedule-(?:header-\d+|\d+-\d+(?:-tag)?)$/.test(cell.id);
+    if (String(computedStyle.html) === "1" && computedStyle.verticalAlign === "top" && (kind === "label" || kind === "frameTemplateLabel" || scheduleText)) {
+      var authoredSize = explicitStyleValue(style, "eidLabelHeightMm") && Number(computedStyle.fontSize);
+      var htmlCapInset = scheduleText && cell.id.endsWith("-tag") ? 0 : 3 * (authoredSize || fontSize) / fontSize;
+      style = mxUtils.setStyle(
+        style,
+        mxConstants.STYLE_SPACING_TOP,
+        String(-mxText.prototype.baseSpacingTop - htmlCapInset)
+      );
+    }
     if (hasVisibleStroke(style, computedStyle)) {
       style = mxUtils.setStyle(style, mxConstants.STYLE_STROKECOLOR, "#000000");
       style = mxUtils.setStyle(
@@ -16692,19 +17064,17 @@
       );
     }
     var label = getVisibleLabel(graph, cell);
-    if (label.length > 0 && !keepsAuthoredType(cell)) {
-      style = mxUtils.setStyle(
-        style,
-        mxConstants.STYLE_FONTFAMILY,
-        EID_DRAWING_FONT_FAMILY
-      );
-      style = mxUtils.setStyle(
-        style,
-        mxConstants.STYLE_FONTSIZE,
-        String(eidFontSizeFor(label))
-      );
+    if (label.length > 0) {
+      if (!explicitStyleValue(style, "eidLabelFont")) {
+        style = mxUtils.setStyle(style, mxConstants.STYLE_FONTFAMILY, EID_DRAWING_FONT_FAMILY);
+      }
+      if (!explicitStyleValue(style, "eidLabelHeightMm")) {
+        style = mxUtils.setStyle(style, mxConstants.STYLE_FONTSIZE, String(fontSize));
+      }
       style = mxUtils.setStyle(style, mxConstants.STYLE_FONTSTYLE, "0");
-      style = mxUtils.setStyle(style, mxConstants.STYLE_FONTCOLOR, "#000000");
+      if (explicitStyleValue(style, "eidLabelColor") !== "1") {
+        style = mxUtils.setStyle(style, mxConstants.STYLE_FONTCOLOR, "#000000");
+      }
     }
     if (explicitStyleValue(style, "fillColor") === "#00b7c3") {
       style = mxUtils.setStyle(style, mxConstants.STYLE_FILLCOLOR, "#000000");
@@ -16751,6 +17121,141 @@
       defaults[i][mxConstants.STYLE_FONTSTYLE] = 0;
     }
   }
+  function switchSpareTail(graph, source, from) {
+    var _a, _b;
+    var model = graph.getModel();
+    for (var link of model.getOutgoingEdges(source)) {
+      var target = model.getTerminal(link, false);
+      if ((target == null ? void 0 : target.value) !== "Spare" || model.getParent(source) !== model.getParent(target) || !graph.isCellVisible(link) || !graph.isCellVisible(target) || ((_b = (_a = model.getGeometry(link)) == null ? void 0 : _a.points) == null ? void 0 : _b.length)) {
+        continue;
+      }
+      var to = model.getGeometry(target);
+      var style = graph.getCellStyle(link);
+      if (to == null || Number(style.noEdgeStyle) !== 1 || Number(style.exitX) !== 1 || Math.abs(Number(style.exitY) - 1 / 6) >= 1e-5 || Number(style.entryY) !== 0.5 || Number(style.exitDx || 0) || Number(style.exitDy || 0) || Number(style.entryDx || 0) || Number(style.entryDy || 0)) {
+        continue;
+      }
+      var length = to.x + to.width * Number(style.entryX) - (from.x + from.width);
+      if (length > 0 && Math.abs(to.y + to.height / 2 - (from.y + from.height / 6)) < 1e-3) {
+        return { link, length };
+      }
+    }
+    return null;
+  }
+  function cabinetSwitchArtwork(graph, link) {
+    var _a, _b, _c, _d, _e, _f;
+    var model = graph.getModel();
+    var source = model.getTerminal(link, true);
+    var target = model.getTerminal(link, false);
+    if (((_b = (_a = target == null ? void 0 : target.value) == null ? void 0 : _a.getAttribute) == null ? void 0 : _b.call(_a, "symbolId")) !== "sym-mrvuw8u9-pmm5" || source == null || model.getParent(source) !== model.getParent(target) || ((_d = (_c = model.getGeometry(link)) == null ? void 0 : _c.points) == null ? void 0 : _d.length) || !graph.isCellVisible(link) || !graph.isCellVisible(source) || !graph.isCellVisible(target)) {
+      return null;
+    }
+    var body = model.getChildren(target).find(
+      (cell) => {
+        var _a2, _b2;
+        return ((_b2 = (_a2 = cell.value) == null ? void 0 : _a2.getAttribute) == null ? void 0 : _b2.call(_a2, "esKind")) === "body";
+      }
+    );
+    var bodyGeometry = body && model.getGeometry(body);
+    var from = model.getGeometry(source);
+    var to = model.getGeometry(target);
+    var style = graph.getCellStyle(link);
+    if (bodyGeometry == null || from == null || to == null || bodyGeometry.x !== 0 || bodyGeometry.y !== 0 || ((_e = bodyGeometry.offset) == null ? void 0 : _e.x) || ((_f = bodyGeometry.offset) == null ? void 0 : _f.y) || bodyGeometry.width !== to.width || bodyGeometry.height !== to.height || Number(style.entryX) !== 0 || style.exitPerimeter !== 0 && style.exitPerimeter !== "0" || Number(style.exitDx || 0) || Number(style.exitDy || 0) || Number(style.entryDx || 0) || Number(style.entryDy || 0)) {
+      return null;
+    }
+    var dx = to.x - (from.x + from.width * Number(style.exitX));
+    var dy = to.y + to.height / 6 - (from.y + from.height * Number(style.exitY));
+    if (!(dx > 0) || !(Math.abs(dy) < 1e-3) || to.width <= 0 || !(Math.abs(Number(style.entryY) - 1 / 6) < 1e-5)) {
+      return null;
+    }
+    var prefix = "data:image/svg+xml,";
+    var image = rawStyleValue(model.getStyle(body), mxConstants.STYLE_IMAGE);
+    if (!(image == null ? void 0 : image.startsWith(prefix))) return null;
+    var svg;
+    try {
+      svg = decodeURIComponent(image.slice(prefix.length));
+    } catch (_error) {
+      return null;
+    }
+    if (!svg.includes('viewBox="0 0 120 48"') || !svg.includes('d="M0 8 H40 ')) {
+      return null;
+    }
+    var tail = svg.includes(' M72 8 H120"') ? switchSpareTail(graph, target, to) : null;
+    var extension = dx * 120 / to.width;
+    var outlet = ((tail == null ? void 0 : tail.length) || 0) * 120 / to.width;
+    var width = 120 + extension + outlet;
+    var extended = svg.replace('width="120"', 'width="' + width + '"').replace('viewBox="0 0 120 48"', 'viewBox="' + -extension + " 0 " + width + ' 48"').replace('d="M0 8 H40 ', 'd="M' + -extension + " 8 H40 ").replace(' M72 8 H120"', " M72 8 H" + (120 + outlet) + '"');
+    return { body, lead: dx, tail, image: prefix + encodeURIComponent(extended) };
+  }
+  function alignCabinetSwitchLinks(graph) {
+    var renderer = graph.cellRenderer;
+    var model = graph.getModel();
+    var initializeShape = renderer.initializeShape;
+    renderer.initializeShape = function(state) {
+      var _a, _b, _c, _d, _e, _f;
+      var cell = state.cell;
+      var kind = (_b = (_a = cell.value) == null ? void 0 : _a.getAttribute) == null ? void 0 : _b.call(_a, "esKind");
+      var shape = state.shape;
+      if (kind === "cabinetSwitchLink") {
+        shape.getSvgScreenOffset = function() {
+          return 0;
+        };
+        shape.minSvgStrokeWidth = 0.01;
+        var paintEdge = shape.paintEdgeShape;
+        shape.paintEdgeShape = function(canvas, points) {
+          if (!cabinetSwitchArtwork(graph, cell)) {
+            paintEdge.call(this, canvas, points);
+          }
+        };
+      } else if (model.isEdge(cell) && ((_c = model.getTerminal(cell, false)) == null ? void 0 : _c.value) === "Spare") {
+        shape.getSvgScreenOffset = function() {
+          return 0;
+        };
+        shape.minSvgStrokeWidth = 0.01;
+        var paintTail = shape.paintEdgeShape;
+        shape.paintEdgeShape = function(canvas, points) {
+          var _a2, _b2;
+          var source = model.getTerminal(cell, true);
+          var link = source && model.getIncomingEdges(source).find(
+            (edge) => {
+              var _a3, _b3;
+              return ((_b3 = (_a3 = edge.value) == null ? void 0 : _a3.getAttribute) == null ? void 0 : _b3.call(_a3, "esKind")) === "cabinetSwitchLink";
+            }
+          );
+          if (!link || ((_b2 = (_a2 = cabinetSwitchArtwork(graph, link)) == null ? void 0 : _a2.tail) == null ? void 0 : _b2.link) !== cell) {
+            paintTail.call(this, canvas, points);
+          }
+        };
+      } else if (kind === "body" && ((_f = (_e = (_d = model.getParent(cell)) == null ? void 0 : _d.value) == null ? void 0 : _e.getAttribute) == null ? void 0 : _f.call(_e, "symbolId")) === "sym-mrvuw8u9-pmm5") {
+        var paintBody = shape.paintVertexShape;
+        shape.paintVertexShape = function(canvas, x, y, width, height) {
+          var _a2;
+          var terminal = model.getParent(cell);
+          var link = model.getEdges(terminal, true, false).find(
+            (edge) => {
+              var _a3, _b2;
+              return ((_b2 = (_a3 = edge.value) == null ? void 0 : _a3.getAttribute) == null ? void 0 : _b2.call(_a3, "esKind")) === "cabinetSwitchLink";
+            }
+          );
+          var artwork = link && cabinetSwitchArtwork(graph, link);
+          if ((artwork == null ? void 0 : artwork.body) === cell) {
+            canvas.image(
+              x - artwork.lead,
+              y,
+              width + artwork.lead + (((_a2 = artwork.tail) == null ? void 0 : _a2.length) || 0),
+              height,
+              artwork.image,
+              false,
+              false,
+              false
+            );
+          } else {
+            paintBody.call(this, canvas, x, y, width, height);
+          }
+        };
+      }
+      initializeShape.call(this, state);
+    };
+  }
   function installEidDrawingStandard(ctx) {
     if (String(urlParams.eidStandard || "") !== "1") {
       return false;
@@ -16758,10 +17263,20 @@
     var graph = ctx.graph;
     var model = ctx.model;
     var applying = false;
-    var fontSize = eidFontSizeFor("");
+    var fontSize = EID_TEXT_SIZE_PX;
     var strokeWidth = EID_LINE_WIDTH_PX;
-    graph.view.setUnit(mxConstants.MILLIMETERS);
-    Editor.pageSizeUnit = mxConstants.MILLIMETERS;
+    var gridSize = 2.5 * mxConstants.PIXELS_PER_MM;
+    function applyCanvasDefaults() {
+      Editor.pageSizeUnit = mxConstants.MILLIMETERS;
+      graph.view.setUnit(mxConstants.MILLIMETERS);
+      if (graph.getGridSize() !== gridSize) {
+        graph.setGridSize(gridSize);
+      }
+    }
+    applyCanvasDefaults();
+    ctx.ui.editor.addListener("resetGraphView", applyCanvasDefaults);
+    graph.addListener("viewStateChanged", applyCanvasDefaults);
+    alignCabinetSwitchLinks(graph);
     standardizeDefaultStyles(graph, fontSize, strokeWidth);
     model.addListener(mxEvent.CHANGE, function() {
       if (applying) {

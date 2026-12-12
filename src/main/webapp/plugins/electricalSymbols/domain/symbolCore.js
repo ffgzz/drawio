@@ -2,10 +2,7 @@
  * 电气图元纯规则子模块。
  * 负责 root/body/label 的样式和值元数据拼装，不直接操作 graph/model。
  */
-import {
-  EID_DRAWING_FONT_FAMILY,
-  eidFontSizeFor,
-} from "./drawingTypography.js";
+import { labelTypographyStyle } from "./drawingTypography.js";
 import { getApp } from "../core/appRuntime.js";
 import { specDomainApi } from "./spec.js";
 import { trim } from "../utils/base.js";
@@ -46,18 +43,17 @@ function makeBodyStyle(spec) {
 
 function makeLabelStyle(label) {
   var spacing = label.align == "left" ? 0 : 2;
+  var topAligned = label.verticalAlign === "top";
   return (
-    "text;part=1;html=1;whiteSpace=wrap;overflow=visible;" +
+    "text;part=1;html=1;whiteSpace=" + (topAligned ? "nowrap" : "wrap") + ";overflow=visible;" +
     "strokeColor=none;strokeWidth=0;fillColor=none;" +
     "align=" +
     label.align +
-    ";verticalAlign=middle;spacing=" +
+    ";verticalAlign=" + (topAligned ? "top" : "middle") + ";spacing=" +
     spacing +
-    ";fontSize=" +
-    eidFontSizeFor(label.text) +
-    ";fontFamily=" +
-    EID_DRAWING_FONT_FAMILY +
-    ";fontStyle=0;rotatable=0;connectable=0;"
+    ";" + labelTypographyStyle(label) +
+    (label.rotation ? "rotation=" + label.rotation + ";" : "") +
+    "rotatable=0;connectable=0;"
   );
 }
 

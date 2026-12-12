@@ -1,9 +1,9 @@
 /**
  * E&iD drawing presentation standard.
  *
- * Draw.io keeps its native model scale (100 model units per inch). The
- * millimetre setting below changes only the editor's displayed unit; it does
- * not rescale page dimensions, grid size, cell geometry or edge waypoints.
+ * Display measurements in millimetres and use a 2.5 mm minor grid when
+ * opening an EID diagram. Page dimensions and cell geometry retain their
+ * native Draw.io coordinates.
  *
  * 这里是编辑器里字体字号的唯一出口：每次模型变动都会把有文字的单元改写成
  * 下面这套值，所以要跟客户图纸对齐就得改这里。
@@ -11,7 +11,8 @@
 import {
   EID_DRAWING_FONT_FAMILY,
   EID_LINE_WIDTH_PX,
-  eidFontSizeFor,
+  EID_TEXT_HEIGHT_MM,
+  EID_TEXT_SIZE_PX,
 } from "../domain/drawingTypography.js";
 
 function getVisibleLabel(graph, cell) {
@@ -100,7 +101,17 @@ function isWhiteSvgPaint(value) {
   return paint === "white" || paint === "#fff" || paint === "#ffffff";
 }
 
-function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAuthoredText) {
+var FRAME_CAPTION_HEIGHT_MM = 1.5;
+var FRAME_CAPTIONS = new Set(["drawing name", "drawing number", "revision", "page/pages"]);
+
+function isFrameCaption(element) {
+  var text = element.closest("text");
+  return text != null && FRAME_CAPTIONS.has(
+    text.textContent.trim().toLowerCase().replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/"),
+  );
+}
+
+function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth) {
   var image = rawStyleValue(style, mxConstants.STYLE_IMAGE);
 
   if (
@@ -128,6 +139,7 @@ function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAut
   }
 
   var svgRoot = documentNode.documentElement;
+  var keepsCadStyle = svgRoot.getAttribute("data-eid-cad-symbol") === "secondary-load";
   var viewBoxParts = String(svgRoot.getAttribute("viewBox") || "")
     .trim()
     .split(/[\s,]+/)
@@ -145,6 +157,8 @@ function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAut
 
   var svgStrokeWidth = strokeWidth / modelScale;
   var svgFontSize = fontSize / modelScale;
+  var isFrame = cell.value?.getAttribute?.("pluginType") === "drawingFrame";
+  var keepsFrameColors = isFrame && svgRoot.getAttribute("data-eid-preserve-colors") === "1";
   var elements = svgRoot.querySelectorAll("*");
   var i;
 
@@ -156,7 +170,17 @@ function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAut
       inlineStyle != null ? inlineStyle.getPropertyValue("stroke") : "";
     var hasStroke = isVisibleSvgPaint(stroke) || isVisibleSvgPaint(inlineStroke);
 
-    if (hasStroke) {
+    if (keepsCadStyle && hasStroke) {
+      // A full screen pixel crowds the closely spaced outlines at normal zoom.
+      // CAD export reads data-cad-lineweight independently of this display width.
+      element.setAttribute("stroke-width", "0.65");
+      element.setAttribute("vector-effect", "non-scaling-stroke");
+      if (inlineStyle?.getPropertyValue("stroke-width")) {
+        inlineStyle.setProperty("stroke-width", "0.65");
+      }
+    }
+
+    if (hasStroke && !keepsFrameColors) {
       if (isVisibleSvgPaint(stroke)) {
         element.setAttribute("stroke", "#000000");
       }
@@ -167,9 +191,10 @@ function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAut
     }
 
     if (
-      hasStroke ||
-      (element.hasAttribute("stroke-width") &&
-        String(stroke || "").toLowerCase() !== "none")
+      !keepsCadStyle &&
+      (hasStroke ||
+        (element.hasAttribute("stroke-width") &&
+          String(stroke || "").toLowerCase() !== "none"))
     ) {
       element.setAttribute("stroke-width", String(svgStrokeWidth));
 
@@ -186,17 +211,28 @@ function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAut
     var inlineFill =
       inlineStyle != null ? inlineStyle.getPropertyValue("fill") : "";
 
-    if (tagName === "text") {
-      // 图框 SVG 来自客户自己的图框块，图签栏里公司名、图名等字号各不相同；
-      // 统一成正文字号会把小字放大压到相邻文字上，画布就和出图对不上。
-      if (!keepAuthoredText) {
-        element.setAttribute("fill", "#000000");
-        element.setAttribute("font-family", "Arial");
-        element.setAttribute("font-size", String(svgFontSize));
-        element.setAttribute("font-style", "normal");
-        element.setAttribute("font-weight", "normal");
+    if (tagName === "text" || tagName === "tspan" || tagName === "textpath") {
+      if (keepsCadStyle) continue;
+      var caption = isFrame && isFrameCaption(element);
+      var textSize = caption ? svgFontSize * FRAME_CAPTION_HEIGHT_MM / EID_TEXT_HEIGHT_MM : svgFontSize;
+      if (caption && element.getAttribute("lengthAdjust") === "spacingAndGlyphs") {
+        // Clear the width constraint stored by the previous frame style rule.
+        element.removeAttribute("textLength");
+        element.removeAttribute("lengthAdjust");
       }
-    } else {
+      if (!keepsFrameColors) element.setAttribute("fill", "#000000");
+      element.setAttribute("font-family", EID_DRAWING_FONT_FAMILY);
+      element.setAttribute("font-size", String(textSize));
+      element.setAttribute("font-style", "normal");
+      element.setAttribute("font-weight", "normal");
+      if (inlineStyle != null && element.hasAttribute("style")) {
+        if (!keepsFrameColors) inlineStyle.setProperty("fill", "#000000");
+        inlineStyle.setProperty("font-family", EID_DRAWING_FONT_FAMILY);
+        inlineStyle.setProperty("font-size", textSize + "px");
+        inlineStyle.setProperty("font-style", "normal");
+        inlineStyle.setProperty("font-weight", "normal");
+      }
+    } else if (!keepsFrameColors) {
       if (isVisibleSvgPaint(fill) && !isWhiteSvgPaint(fill)) {
         element.setAttribute("fill", "#000000");
       }
@@ -217,23 +253,6 @@ function standardizeEmbeddedSvgStyle(style, cell, fontSize, strokeWidth, keepAut
   );
 }
 
-/** 自带字号、不参与正文统一化的单元。 */
-var AUTHORED_TYPE_KINDS = { frameTemplateLabel: true, frame: true };
-var AUTHORED_PLUGIN_TYPES = { drawingFrame: true };
-
-function keepsAuthoredType(cell) {
-  var value = cell != null ? cell.value : null;
-
-  if (value == null || typeof value.getAttribute !== "function") {
-    return false;
-  }
-
-  return (
-    AUTHORED_TYPE_KINDS[value.getAttribute("esKind")] === true ||
-    AUTHORED_PLUGIN_TYPES[value.getAttribute("pluginType")] === true
-  );
-}
-
 function standardizeStyle(graph, model, cell, fontSize, strokeWidth) {
   if (cell == null || (!model.isVertex(cell) && !model.isEdge(cell))) {
     return null;
@@ -245,9 +264,28 @@ function standardizeStyle(graph, model, cell, fontSize, strokeWidth) {
     cell,
     fontSize,
     strokeWidth,
-    keepsAuthoredType(cell),
   );
   var computedStyle = graph.getCellStyle(cell) || {};
+
+  if (explicitStyleValue(style, "eidTemplateAnchor") === "1") {
+    // CAD-aligned text uses the box attachment point, including when rotated.
+    // Cancel the renderer's extra inset for current and previously saved cells.
+    style = mxUtils.setStyle(style, mxConstants.STYLE_SPACING_TOP, String(-mxText.prototype.baseSpacingTop));
+    style = mxUtils.setStyle(style, mxConstants.STYLE_SPACING_BOTTOM, String(-mxText.prototype.baseSpacingBottom));
+  }
+
+  var kind = cell.value?.getAttribute?.("esKind");
+  var scheduleText = /-schedule-(?:header-\d+|\d+-\d+(?:-tag)?)$/.test(cell.id);
+  if (String(computedStyle.html) === "1" &&
+      computedStyle.verticalAlign === "top" &&
+      (kind === "label" || kind === "frameTemplateLabel" || scheduleText)) {
+    // At the standard Arial size the HTML line box starts 3 px above
+    // the visible cap height. Schedule symbol tags center the whole line box.
+    var authoredSize = explicitStyleValue(style, "eidLabelHeightMm") && Number(computedStyle.fontSize);
+    var htmlCapInset = scheduleText && cell.id.endsWith("-tag") ? 0 : 3 * (authoredSize || fontSize) / fontSize;
+    style = mxUtils.setStyle(style, mxConstants.STYLE_SPACING_TOP,
+      String(-mxText.prototype.baseSpacingTop - htmlCapInset));
+  }
 
   // Only touch stroke colour and width. Dash patterns, arrows, routing and all
   // fill-related properties remain exactly as authored by the drawing logic.
@@ -262,22 +300,17 @@ function standardizeStyle(graph, model, cell, fontSize, strokeWidth) {
 
   var label = getVisibleLabel(graph, cell);
 
-  // 图签栏的字号是从客户自己的 Sub_Title 图块里量出来的（3.0 mm），
-  // 不是正文字号，统一化时必须放过，否则出图和图框对不上。
-  if (label.length > 0 && !keepsAuthoredType(cell)) {
-    style = mxUtils.setStyle(
-      style,
-      mxConstants.STYLE_FONTFAMILY,
-      EID_DRAWING_FONT_FAMILY,
-    );
-    // 客户图纸中文比拉丁小一号，字号跟着内容走。
-    style = mxUtils.setStyle(
-      style,
-      mxConstants.STYLE_FONTSIZE,
-      String(eidFontSizeFor(label)),
-    );
+  if (label.length > 0) {
+    if (!explicitStyleValue(style, "eidLabelFont")) {
+      style = mxUtils.setStyle(style, mxConstants.STYLE_FONTFAMILY, EID_DRAWING_FONT_FAMILY);
+    }
+    if (!explicitStyleValue(style, "eidLabelHeightMm")) {
+      style = mxUtils.setStyle(style, mxConstants.STYLE_FONTSIZE, String(fontSize));
+    }
     style = mxUtils.setStyle(style, mxConstants.STYLE_FONTSTYLE, "0");
-    style = mxUtils.setStyle(style, mxConstants.STYLE_FONTCOLOR, "#000000");
+    if (explicitStyleValue(style, "eidLabelColor") !== "1") {
+      style = mxUtils.setStyle(style, mxConstants.STYLE_FONTCOLOR, "#000000");
+    }
   }
 
   // The cabinet busbar is authored as a narrow filled rectangle rather than
@@ -339,6 +372,147 @@ function standardizeDefaultStyles(graph, fontSize, strokeWidth) {
   }
 }
 
+function switchSpareTail(graph, source, from) {
+  var model = graph.getModel();
+  for (var link of model.getOutgoingEdges(source)) {
+    var target = model.getTerminal(link, false);
+    if (target?.value !== "Spare" || model.getParent(source) !== model.getParent(target) ||
+        !graph.isCellVisible(link) || !graph.isCellVisible(target) ||
+        model.getGeometry(link)?.points?.length) {
+      continue;
+    }
+    var to = model.getGeometry(target);
+    var style = graph.getCellStyle(link);
+    if (to == null || Number(style.noEdgeStyle) !== 1 ||
+        Number(style.exitX) !== 1 || Math.abs(Number(style.exitY) - 1 / 6) >= 0.00001 ||
+        Number(style.entryY) !== 0.5 ||
+        Number(style.exitDx || 0) || Number(style.exitDy || 0) ||
+        Number(style.entryDx || 0) || Number(style.entryDy || 0)) {
+      continue;
+    }
+    var length = to.x + to.width * Number(style.entryX) - (from.x + from.width);
+    if (length > 0 && Math.abs(to.y + to.height / 2 - (from.y + from.height / 6)) < 0.001) {
+      return { link, length };
+    }
+  }
+  return null;
+}
+
+function cabinetSwitchArtwork(graph, link) {
+  var model = graph.getModel();
+  var source = model.getTerminal(link, true);
+  var target = model.getTerminal(link, false);
+  if (target?.value?.getAttribute?.("symbolId") !== "sym-mrvuw8u9-pmm5" ||
+      source == null || model.getParent(source) !== model.getParent(target) ||
+      model.getGeometry(link)?.points?.length || !graph.isCellVisible(link) ||
+      !graph.isCellVisible(source) || !graph.isCellVisible(target)) {
+    return null;
+  }
+
+  var body = model.getChildren(target).find(
+    (cell) => cell.value?.getAttribute?.("esKind") === "body",
+  );
+  var bodyGeometry = body && model.getGeometry(body);
+  var from = model.getGeometry(source);
+  var to = model.getGeometry(target);
+  var style = graph.getCellStyle(link);
+  if (bodyGeometry == null || from == null || to == null ||
+      bodyGeometry.x !== 0 || bodyGeometry.y !== 0 ||
+      bodyGeometry.offset?.x || bodyGeometry.offset?.y ||
+      bodyGeometry.width !== to.width || bodyGeometry.height !== to.height ||
+      Number(style.entryX) !== 0 || style.exitPerimeter !== 0 && style.exitPerimeter !== "0" ||
+      Number(style.exitDx || 0) || Number(style.exitDy || 0) ||
+      Number(style.entryDx || 0) || Number(style.entryDy || 0)) {
+    return null;
+  }
+
+  var dx = to.x - (from.x + from.width * Number(style.exitX));
+  var dy = to.y + to.height / 6 - (from.y + from.height * Number(style.exitY));
+  if (!(dx > 0) || !(Math.abs(dy) < 0.001) || to.width <= 0 ||
+      !(Math.abs(Number(style.entryY) - 1 / 6) < 0.00001)) {
+    return null;
+  }
+
+  var prefix = "data:image/svg+xml,";
+  var image = rawStyleValue(model.getStyle(body), mxConstants.STYLE_IMAGE);
+  if (!image?.startsWith(prefix)) return null;
+  var svg;
+  try {
+    svg = decodeURIComponent(image.slice(prefix.length));
+  } catch (_error) {
+    return null;
+  }
+  // The calibrated switch artwork has a 120 × 48 view box and its first
+  // horizontal stroke runs from the input port to the cross at x=40.
+  if (!svg.includes('viewBox="0 0 120 48"') || !svg.includes('d="M0 8 H40 ')) {
+    return null;
+  }
+  var tail = svg.includes(' M72 8 H120"') ? switchSpareTail(graph, target, to) : null;
+  var extension = dx * 120 / to.width;
+  var outlet = (tail?.length || 0) * 120 / to.width;
+  var width = 120 + extension + outlet;
+  var extended = svg
+    .replace('width="120"', 'width="' + width + '"')
+    .replace('viewBox="0 0 120 48"', 'viewBox="' + -extension + ' 0 ' + width + ' 48"')
+    .replace('d="M0 8 H40 ', 'd="M' + -extension + ' 8 H40 ')
+    .replace(' M72 8 H120"', ' M72 8 H' + (120 + outlet) + '"');
+  return { body, lead: dx, tail, image: prefix + encodeURIComponent(extended) };
+}
+
+function alignCabinetSwitchLinks(graph) {
+  var renderer = graph.cellRenderer;
+  var model = graph.getModel();
+  var initializeShape = renderer.initializeShape;
+  renderer.initializeShape = function (state) {
+    var cell = state.cell;
+    var kind = cell.value?.getAttribute?.("esKind");
+    var shape = state.shape;
+    if (kind === "cabinetSwitchLink") {
+      shape.getSvgScreenOffset = function () { return 0; };
+      shape.minSvgStrokeWidth = 0.01;
+      var paintEdge = shape.paintEdgeShape;
+      shape.paintEdgeShape = function (canvas, points) {
+        // For the calibrated straight connection the switch image paints the
+        // whole conductor in one stroke. The model edge remains connected for
+        // editing, routing, snapshots and CAD export.
+        if (!cabinetSwitchArtwork(graph, cell)) {
+          paintEdge.call(this, canvas, points);
+        }
+      };
+    } else if (model.isEdge(cell) && model.getTerminal(cell, false)?.value === "Spare") {
+      shape.getSvgScreenOffset = function () { return 0; };
+      shape.minSvgStrokeWidth = 0.01;
+      var paintTail = shape.paintEdgeShape;
+      shape.paintEdgeShape = function (canvas, points) {
+        var source = model.getTerminal(cell, true);
+        var link = source && model.getIncomingEdges(source).find(
+          (edge) => edge.value?.getAttribute?.("esKind") === "cabinetSwitchLink",
+        );
+        if (!link || cabinetSwitchArtwork(graph, link)?.tail?.link !== cell) {
+          paintTail.call(this, canvas, points);
+        }
+      };
+    } else if (kind === "body" &&
+               model.getParent(cell)?.value?.getAttribute?.("symbolId") === "sym-mrvuw8u9-pmm5") {
+      var paintBody = shape.paintVertexShape;
+      shape.paintVertexShape = function (canvas, x, y, width, height) {
+        var terminal = model.getParent(cell);
+        var link = model.getEdges(terminal, true, false).find(
+          (edge) => edge.value?.getAttribute?.("esKind") === "cabinetSwitchLink",
+        );
+        var artwork = link && cabinetSwitchArtwork(graph, link);
+        if (artwork?.body === cell) {
+          canvas.image(x - artwork.lead, y, width + artwork.lead + (artwork.tail?.length || 0), height,
+            artwork.image, false, false, false);
+        } else {
+          paintBody.call(this, canvas, x, y, width, height);
+        }
+      };
+    }
+    initializeShape.call(this, state);
+  };
+}
+
 export function installEidDrawingStandard(ctx) {
   if (String(urlParams.eidStandard || "") !== "1") {
     return false;
@@ -347,16 +521,24 @@ export function installEidDrawingStandard(ctx) {
   var graph = ctx.graph;
   var model = ctx.model;
   var applying = false;
-  // 用编辑器自己的 4 px/mm，而不是 mxGraph 的 96dpi 换算：图幅、图元、
-  // 出图全按 4 px/mm 走，混用会让字比图纸小六分之一。
-  var fontSize = eidFontSizeFor("");
+  var fontSize = EID_TEXT_SIZE_PX;
   var strokeWidth = EID_LINE_WIDTH_PX;
 
-  // Draw.io's built-in conversion now shows model dimensions in millimetres.
-  // PIXELS_PER_MM/PIXELS_PER_INCH and every page/model coordinate stay native.
-  graph.view.setUnit(mxConstants.MILLIMETERS);
-  Editor.pageSizeUnit = mxConstants.MILLIMETERS;
+  var gridSize = 2.5 * mxConstants.PIXELS_PER_MM;
+  function applyCanvasDefaults() {
+    Editor.pageSizeUnit = mxConstants.MILLIMETERS;
+    graph.view.setUnit(mxConstants.MILLIMETERS);
+    if (graph.getGridSize() !== gridSize) {
+      graph.setGridSize(gridSize);
+    }
+  }
 
+  applyCanvasDefaults();
+  // XML loads and page view-state changes can restore a saved grid spacing.
+  ctx.ui.editor.addListener("resetGraphView", applyCanvasDefaults);
+  graph.addListener("viewStateChanged", applyCanvasDefaults);
+
+  alignCabinetSwitchLinks(graph);
   standardizeDefaultStyles(graph, fontSize, strokeWidth);
 
   model.addListener(mxEvent.CHANGE, function () {

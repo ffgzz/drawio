@@ -3,10 +3,7 @@
  * 只保留图框样式、配置归一化和值元数据拼装，不直接访问 graph/model。
  */
 import { ELECTRICAL_CONSTANTS } from "../core/constants.js";
-import {
-  EID_DRAWING_FONT_FAMILY,
-  EID_TEXT_SIZE_PX,
-} from "./drawingTypography.js";
+import { labelTypographyStyle } from "./drawingTypography.js";
 import { isObject, toInt, trim } from "../utils/base.js";
 import { createMetaCell } from "../utils/xml.js";
 import {
@@ -75,14 +72,11 @@ function decodeFrameSvg(svg) {
   }
 }
 
-export function makeFrameLabelStyle() {
+export function makeFrameLabelStyle(label) {
   return (
     "text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;" +
-    "align=center;verticalAlign=middle;fontStyle=0;fontSize=" +
-    EID_TEXT_SIZE_PX +
-    ";fontFamily=" +
-    EID_DRAWING_FONT_FAMILY +
-    ";" +
+    "align=center;verticalAlign=middle;" + labelTypographyStyle(label) +
+    (Number.isFinite(label?.rotation) && label.rotation ? "rotation=" + label.rotation + ";" : "") +
     "connectable=0;editable=0;movable=0;resizable=0;rotatable=0;deletable=0;pointerEvents=0;"
   );
 }

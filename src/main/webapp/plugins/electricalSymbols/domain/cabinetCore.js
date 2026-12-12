@@ -8,7 +8,6 @@
  */
 import {
   EID_DRAWING_FONT_FAMILY,
-  EID_TEXT_SIZE_CJK_PX,
   EID_TEXT_SIZE_PX,
 } from "./drawingTypography.js";
 import { ELECTRICAL_CONSTANTS } from "../core/constants.js";
@@ -151,7 +150,7 @@ export function makeCabinetBusbarStyle() {
 export function makeCabinetNameLabelStyle() {
   return (
     "text;html=1;horizontal=0;align=center;verticalAlign=middle;" +
-    "fontSize=" + EID_TEXT_SIZE_CJK_PX + ";fontFamily=" + EID_DRAWING_FONT_FAMILY +
+    "fontSize=" + EID_TEXT_SIZE_PX + ";fontFamily=" + EID_DRAWING_FONT_FAMILY +
     ";fontColor=#111111;whiteSpace=nowrap;overflow=visible;" +
     "connectable=0;movable=0;resizable=0;rotatable=0;editable=0;deletable=0;"
   );

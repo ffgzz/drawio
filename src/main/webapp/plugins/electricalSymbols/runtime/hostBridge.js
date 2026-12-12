@@ -22,6 +22,8 @@ import { createMetaCell, getAttr } from "../utils/xml.js";
 import { clearEdgePoints, getPortMetaById } from "./connectionConstraints.js";
 import { bindCellsToFrame, syncFrameBinding } from "./frameBinding.js";
 import { withAllFramesExpanded } from "./viewportVirtualization.js";
+import { openEidPdfPrint, prepareEidPdfPages } from "./pdfPrint.js";
+import { addCadCanvasLayout } from "./cadCanvasLayout.js";
 
 function parseHostMessage(data) {
   if (data === null) {
@@ -144,7 +146,7 @@ function buildSvgExportPayload(ctx, format) {
  * converter only needs the native model plus page geometry, so encode that
  * state directly and leave the live view completely untouched.
  */
-function serializeGraphModelForVisio(ctx) {
+function serializeGraphModelForVisio(ctx, includeCadLayout = false) {
   var graph = ctx.graph;
   var codec = new mxCodec(mxUtils.createXmlDocument());
   var node = codec.encode(graph.getModel());
@@ -167,6 +169,7 @@ function serializeGraphModelForVisio(ctx) {
     node.setAttribute("background", String(graph.background));
   }
 
+  if (includeCadLayout) addCadCanvasLayout(graph, node);
   return mxUtils.getXml(node);
 }
 
@@ -1406,9 +1409,31 @@ export function installHostBridge(ctx) {
    * template marks those slots and they are filled here instead of being typed
    * into the insert dialog, where they could contradict the drawing.
    */
+  function encodeFrameLabelText(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function resolveFramePageText(template, page, count) {
+    return template.replace(/\{\{@frame(Page|Count)\}\}/g, function (_, field) {
+      return String(field === "Page" ? page : count);
+    });
+  }
+
   function resolveAutoLabelText(frame, label) {
+    if (typeof label.pageTextTemplate === "string") {
+      return resolveFramePageText(
+        label.pageTextTemplate,
+        frameDomainApi.getFramePageNumber(frame),
+        frameDomainApi.getMaxFramePageNumberInGroup(frameDomainApi.getFrameGroupId(frame)),
+      );
+    }
     if (label.auto == "pageNumber") {
       return String(frameDomainApi.getFramePageNumber(frame));
+    }
+
+    if (label.auto === "pageNumberAndCount") {
+      return frameDomainApi.getFramePageNumber(frame) + "/" +
+        frameDomainApi.getMaxFramePageNumberInGroup(frameDomainApi.getFrameGroupId(frame));
     }
 
     if (label.auto == "pageCount") {
@@ -1427,8 +1452,8 @@ export function installHostBridge(ctx) {
     var maxX = Math.max(0, frameConfig.width - width);
     var maxY = Math.max(0, frameConfig.height - height);
     var geometry = new mxGeometry(
-      clamp(Math.round(Number(label.x) || 0), 0, maxX),
-      clamp(Math.round(Number(label.y) || 0), 0, maxY),
+      clamp(label.anchored ? Number(label.x) || 0 : Math.round(Number(label.x) || 0), 0, maxX),
+      clamp(label.anchored ? Number(label.y) || 0 : Math.round(Number(label.y) || 0), 0, maxY),
       width,
       height,
     );
@@ -1436,17 +1461,26 @@ export function installHostBridge(ctx) {
       constants.FRAME_LABEL_TAG,
       "frameTemplateLabel",
       label.id != null ? String(label.id) : "",
-      resolveAutoLabelText(frame, label),
+      encodeFrameLabelText(resolveAutoLabelText(frame, label)),
     );
     var style = mxUtils.setStyle(
-      makeFrameLabelStyle(),
+      makeFrameLabelStyle(label),
       "align",
       label.align != null ? String(label.align) : "center",
     );
 
-    if (Number(label.fontSize) > 0) {
-      style = mxUtils.setStyle(style, "fontSize", Number(label.fontSize));
+    if (label.anchored) {
+      style = mxUtils.setStyle(style, "verticalAlign", "top");
+      style = mxUtils.setStyle(style, "spacing", 0);
     }
+    if (label.auto === "pageNumberAndCount") {
+      value.setAttribute("autoPageNumberAndCount", "1");
+    }
+
+    if (typeof label.pageTextTemplate === "string") {
+      value.setAttribute("framePageTextTemplate", label.pageTextTemplate);
+    }
+
     var fieldPath = label.fieldPath != null ? String(label.fieldPath) : "";
     var cell;
 
@@ -1458,6 +1492,26 @@ export function installHostBridge(ctx) {
     cell.vertex = true;
     cell.setConnectable(false);
     return cell;
+  }
+
+  function refreshFramePageLabels(groupId) {
+    var total = frameDomainApi.getMaxFramePageNumberInGroup(groupId);
+    frameDomainApi.getAllDrawingFrames().forEach(function (frame) {
+      if (frameDomainApi.getFrameGroupId(frame) !== groupId) return;
+      var page = frameDomainApi.getFramePageNumber(frame);
+      for (var i = 0; i < model.getChildCount(frame); i++) {
+        var cell = model.getChildAt(frame, i);
+        var template = getAttr(cell, "framePageTextTemplate");
+        if (!template && getAttr(cell, "autoPageNumberAndCount") !== "1") continue;
+        var text = template
+          ? encodeFrameLabelText(resolveFramePageText(template, page, total))
+          : page + "/" + total;
+        if (getAttr(cell, "label") === text) continue;
+        var value = model.getValue(cell).cloneNode(true);
+        value.setAttribute("label", text);
+        model.setValue(cell, value);
+      }
+    });
   }
 
   function resetEdgeAutoStyle(edge) {
@@ -2218,7 +2272,9 @@ export function installHostBridge(ctx) {
         if (payload.action === "getDiagramXml") {
           evt.stopImmediatePropagation();
           postResult(evt.source, payload, {
-            xml: serializeGraphModelForVisio(ctx),
+            xml: payload.includeCadLayout === true
+              ? withAllFramesExpanded(() => serializeGraphModelForVisio(ctx, true))
+              : serializeGraphModelForVisio(ctx),
             format: "xml",
           });
           return;
@@ -2240,16 +2296,15 @@ export function installHostBridge(ctx) {
           throw new Error("不支持的导出格式");
         }
 
+        if (payload.action === "preparePdfPages") {
+          evt.stopImmediatePropagation();
+          postResult(evt.source, payload, { pdfPages: prepareEidPdfPages(ctx.ui, ctx.graph) });
+          return;
+        }
+
         if (payload.action === "exportPdf") {
           evt.stopImmediatePropagation();
-          var ui = ctx.ui;
-          var pdfAction = ui != null ? ui.actions.get("exportPdf") : null;
-
-          if (pdfAction == null) {
-            throw new Error("当前环境缺少 PDF 导出动作");
-          }
-
-          pdfAction.funct();
+          openEidPdfPrint(ctx.ui, ctx.graph);
           return;
         }
 
@@ -2268,12 +2323,13 @@ export function installHostBridge(ctx) {
 
         if (payload.action === "ping") {
           evt.stopImmediatePropagation();
-          postResult(evt.source, payload, {});
+          postResult(evt.source, payload, {pdfPagesSupported: true});
           return;
         }
 
         if (payload.action === "insertFrame" && payload.config != null) {
           evt.stopImmediatePropagation();
+          var frameModel = ctx.graph.getModel();
           var selectedFrame = resolveSelectedFrame(payload);
           commandApi.insertFrame(
             payload.config,
@@ -2288,19 +2344,15 @@ export function installHostBridge(ctx) {
             ctx.graph.getSelectionCell(),
           );
 
-          if (
-            insertedFrame != null &&
-            Array.isArray(payload.frameLabels) &&
-            payload.frameLabels.length > 0
-          ) {
-            var frameLabels = payload.frameLabels;
-            var insertedCells = [];
+          var frameLabels = Array.isArray(payload.frameLabels) ? payload.frameLabels : [];
+          var insertedCells = [];
+          if (insertedFrame != null && (frameLabels.length > 0 || selectedFrame != null)) {
             var labelIndex;
 
             runtimeState.updatingModel = true;
 
-            if (model != null) {
-              model.beginUpdate();
+            if (frameModel != null) {
+              frameModel.beginUpdate();
             }
             try {
               for (
@@ -2324,15 +2376,18 @@ export function installHostBridge(ctx) {
                 labelIndex < insertedCells.length;
                 labelIndex++
               ) {
-                if (model != null) {
-                  model.add(insertedFrame, insertedCells[labelIndex]);
+                if (frameModel != null) {
+                  frameModel.add(insertedFrame, insertedCells[labelIndex]);
                 } else {
                   insertedFrame.insert(insertedCells[labelIndex]);
                 }
               }
+              if (frameModel != null && selectedFrame != null) {
+                refreshFramePageLabels(frameDomainApi.getFrameGroupId(insertedFrame));
+              }
             } finally {
-              if (model != null) {
-                model.endUpdate();
+              if (frameModel != null) {
+                frameModel.endUpdate();
               }
               runtimeState.updatingModel = false;
             }
@@ -2345,8 +2400,8 @@ export function installHostBridge(ctx) {
             payload.decorationCells.length > 0
           ) {
             runtimeState.updatingModel = true;
-            if (model != null) {
-              model.beginUpdate();
+            if (frameModel != null) {
+              frameModel.beginUpdate();
             }
             try {
               for (var di = 0; di < payload.decorationCells.length; di++) {
@@ -2365,15 +2420,15 @@ export function installHostBridge(ctx) {
                 );
                 decoCell.vertex = true;
                 decoCell.setConnectable(false);
-                if (model != null) {
-                  model.add(insertedFrame, decoCell);
+                if (frameModel != null) {
+                  frameModel.add(insertedFrame, decoCell);
                 } else {
                   insertedFrame.insert(decoCell);
                 }
               }
             } finally {
-              if (model != null) {
-                model.endUpdate();
+              if (frameModel != null) {
+                frameModel.endUpdate();
               }
               runtimeState.updatingModel = false;
             }
@@ -2386,8 +2441,8 @@ export function installHostBridge(ctx) {
             payload.decorationEdges.length > 0
           ) {
             runtimeState.updatingModel = true;
-            if (model != null) {
-              model.beginUpdate();
+            if (frameModel != null) {
+              frameModel.beginUpdate();
             }
             try {
               for (var ei = 0; ei < payload.decorationEdges.length; ei++) {
@@ -2426,18 +2481,24 @@ export function installHostBridge(ctx) {
                 );
                 edgeCell.edge = true;
                 edgeCell.setConnectable(false);
-                if (model != null) {
-                  model.add(insertedFrame, edgeCell);
+                if (frameModel != null) {
+                  frameModel.add(insertedFrame, edgeCell);
                 } else {
                   insertedFrame.insert(edgeCell);
                 }
               }
             } finally {
-              if (model != null) {
-                model.endUpdate();
+              if (frameModel != null) {
+                frameModel.endUpdate();
               }
               runtimeState.updatingModel = false;
             }
+          }
+
+          if (insertedFrame != null && insertedCells?.length > 0) {
+            // The frame is already visible when its labels are added.
+            // Refresh its subtree so labels render on the first paint.
+            graph.refresh(insertedFrame);
           }
 
           postResult(evt.source, payload, {
@@ -2535,6 +2596,38 @@ export function installHostBridge(ctx) {
                 ? frameDomainApi.getFrameGroupId(selectedFrame2)
                 : "",
           });
+          return;
+        }
+
+        if (payload.action === "clearCanvas") {
+          evt.stopImmediatePropagation();
+          if (runtimeState.hostReadonly || !graph.isEnabled() ||
+              (isManagedHost() && ctx.shipHostState?.readonly !== false)) {
+            throw new Error("当前图纸为只读状态");
+          }
+
+          // Preserve layers and remove their contents in one undoable edit.
+          var clearModel = graph.getModel();
+          var clearRoot = clearModel.getRoot();
+          var pageCells = [];
+          for (var layerIndex = 0; layerIndex < clearModel.getChildCount(clearRoot); layerIndex++) {
+            var layer = clearModel.getChildAt(clearRoot, layerIndex);
+            pageCells = pageCells.concat(clearModel.getChildren(layer) || []);
+          }
+
+          if (pageCells.length > 0) {
+            var previousDeletePermission = runtimeState.allowProtectedDelete;
+            runtimeState.allowProtectedDelete = true;
+            try {
+              graph.removeCells(pageCells, true);
+              graph.clearSelection();
+            } finally {
+              runtimeState.allowProtectedDelete = previousDeletePermission;
+            }
+            graph.container.focus({ preventScroll: true });
+          }
+
+          postResult(evt.source, payload, { hasChanges: pageCells.length > 0 });
           return;
         }
 

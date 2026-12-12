@@ -3,6 +3,7 @@
  * 负责标签位置、对齐、绑定字段以及实例值解析后的标签文本生成。
  */
 import { clamp, cloneJson, isObject, toFloat, toInt, trim } from "../utils/base.js";
+import { labelTypography } from "./drawingTypography.js";
 
 export function normalizeLabelAlign(align) {
   align = trim(align).toLowerCase();
@@ -20,6 +21,8 @@ export function normalizeLabelItem(raw, fallbackId, fallbackText) {
   var height = 26;
   var align = "center";
   var boxed = false;
+  var topAligned = false;
+  var rotation = 0;
 
   if (isObject(raw)) {
     text = trim(raw.text || raw.label) || fallbackText;
@@ -30,6 +33,8 @@ export function normalizeLabelItem(raw, fallbackId, fallbackText) {
     width = Math.max(40, toInt(raw.width, width));
     height = Math.max(20, toInt(raw.height, height));
     align = normalizeLabelAlign(raw.align);
+    topAligned = raw.verticalAlign === "top";
+    rotation = toFloat(raw.rotation, 0) % 360;
     boxed = raw.boxed === true || raw.boxed === 1 || raw.boxed === "1";
   } else {
     text = trim(raw) || fallbackText;
@@ -45,6 +50,9 @@ export function normalizeLabelItem(raw, fallbackId, fallbackText) {
     height,
     align,
     boxed,
+    ...labelTypography(raw),
+    ...(Number.isFinite(rotation) && rotation ? { rotation } : {}),
+    ...(topAligned ? { verticalAlign: "top" } : {}),
   };
 }
 
