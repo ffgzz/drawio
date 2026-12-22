@@ -542,7 +542,7 @@ export function installEidDrawingStandard(ctx) {
   standardizeDefaultStyles(graph, fontSize, strokeWidth);
 
   model.addListener(mxEvent.CHANGE, function () {
-    if (applying) {
+    if (applying || ctx.shipHostState?.artworkEditing) {
       return;
     }
 

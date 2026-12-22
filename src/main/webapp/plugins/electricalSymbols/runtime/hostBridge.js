@@ -23,6 +23,7 @@ import { clearEdgePoints, getPortMetaById } from "./connectionConstraints.js";
 import { bindCellsToFrame, syncFrameBinding } from "./frameBinding.js";
 import { withAllFramesExpanded } from "./viewportVirtualization.js";
 import { openEidPdfPrint, prepareEidPdfPages } from "./pdfPrint.js";
+import { createArtworkCanvas } from "./artworkCanvas.js";
 import { addCadCanvasLayout } from "./cadCanvasLayout.js";
 
 function parseHostMessage(data) {
@@ -114,6 +115,16 @@ function buildSvgExportPayload(ctx, format) {
     null,
   );
 
+  // Preserve the association on the exported vector group, including all its paths.
+  for (const group of svgRoot.querySelectorAll("[data-cell-id]")) {
+    const cell = graph.getModel().getCell(group.getAttribute("data-cell-id"));
+    const style = cell && graph.getCellStyle(cell);
+    if (style?.eidBusbar === "1" || style?.eidBusbar === 1) {
+      group.setAttribute("data-eid-busbar", "1");
+    }
+    const slot = style && String(style.eidIncoming);
+    if (slot === "1" || slot === "2") group.setAttribute("data-eid-incoming", slot);
+  }
   if (graph.shadowVisible) {
     graph.addSvgShadow(svgRoot);
   }
@@ -218,6 +229,7 @@ export function installHostBridge(ctx) {
         ? graph.getModel()
         : null;
   var runtimeState = ctx.state != null ? ctx.state : {};
+  var artwork = createArtworkCanvas(ctx);
   var constants = ctx.constants;
   var MANAGED_LAYOUT_PORT_PREFIX = "eid-layout-port:";
   var BASIC_DEFAULT_PORT_PREFIX = "eid-basic-port:";
@@ -1447,13 +1459,14 @@ export function installHostBridge(ctx) {
 
   function createFrameTemplateLabelCell(frame, label) {
     var frameConfig = frameDomainApi.getFrameConfig(frame);
-    var width = Math.max(40, Math.round(Number(label.width) || 120));
-    var height = Math.max(20, Math.round(Number(label.height) || 26));
+    var point = ["top", "middle", "bottom"].indexOf(label.verticalAlign) >= 0;
+    var width = point ? Math.max(1, Number(label.width) || 120) : Math.max(40, Math.round(Number(label.width) || 120));
+    var height = point ? Math.max(1, Number(label.height) || 26) : Math.max(20, Math.round(Number(label.height) || 26));
     var maxX = Math.max(0, frameConfig.width - width);
     var maxY = Math.max(0, frameConfig.height - height);
     var geometry = new mxGeometry(
-      clamp(label.anchored ? Number(label.x) || 0 : Math.round(Number(label.x) || 0), 0, maxX),
-      clamp(label.anchored ? Number(label.y) || 0 : Math.round(Number(label.y) || 0), 0, maxY),
+      point ? Number(label.x) || 0 : clamp(label.anchored ? Number(label.x) || 0 : Math.round(Number(label.x) || 0), 0, maxX),
+      point ? Number(label.y) || 0 : clamp(label.anchored ? Number(label.y) || 0 : Math.round(Number(label.y) || 0), 0, maxY),
       width,
       height,
     );
@@ -1469,8 +1482,9 @@ export function installHostBridge(ctx) {
       label.align != null ? String(label.align) : "center",
     );
 
-    if (label.anchored) {
-      style = mxUtils.setStyle(style, "verticalAlign", "top");
+    if (point || label.anchored) {
+      style = mxUtils.setStyle(style, "verticalAlign", point ? label.verticalAlign : "top");
+      style = mxUtils.setStyle(style, "whiteSpace", "nowrap");
       style = mxUtils.setStyle(style, "spacing", 0);
     }
     if (label.auto === "pageNumberAndCount") {
@@ -2175,6 +2189,29 @@ export function installHostBridge(ctx) {
           postResult(evt.source, payload, {suppressChanges: runtimeState.hostOperation});
           return;
         }
+        if (isManagedHost() && payload.action === "setIncomingSlots") {
+          evt.stopImmediatePropagation();
+          artwork.setIncomingSlots(ctx.shipHostState?.readonly === false ? payload.incomingSlots : undefined);
+          postResult(evt.source, payload, {});
+          return;
+        }
+        if (isManagedHost() && payload.action === "beginArtworkEdit") {
+          evt.stopImmediatePropagation();
+          if (ctx.shipHostState?.readonly !== false || ctx.shipHostState.suppressChanges) {
+            throw new Error("当前画布无法编辑图元");
+          }
+          artwork.open(payload.xml);
+          artwork.setIncomingSlots(payload.incomingSlots);
+          postResult(evt.source, payload, { xml: serializeGraphModelForVisio(ctx) });
+          return;
+        }
+        if (isManagedHost() && payload.action === "endArtworkEdit") {
+          evt.stopImmediatePropagation();
+          artwork.close();
+          postResult(evt.source, payload, {});
+          return;
+        }
+
         if (payload.action === "setHostContext") {
           evt.stopImmediatePropagation();
           if (isManagedHost()) {
@@ -2323,7 +2360,7 @@ export function installHostBridge(ctx) {
 
         if (payload.action === "ping") {
           evt.stopImmediatePropagation();
-          postResult(evt.source, payload, {pdfPagesSupported: true});
+          postResult(evt.source, payload, {pdfPagesSupported: true, artworkEditingSupported: true});
           return;
         }
 
@@ -3299,7 +3336,7 @@ export function installHostBridge(ctx) {
   var modelChangeDebounce = null;
   var pendingStructuralModelChange = false;
   graph.getModel().addListener(mxEvent.CHANGE, function (_sender, evt) {
-    if (runtimeState.updatingModel || runtimeState.hostOperation || (isManagedHost() && (ctx.shipHostState?.readonly || ctx.shipHostState?.suppressChanges))) {
+    if (runtimeState.updatingModel || runtimeState.hostOperation || (isManagedHost() && (ctx.shipHostState?.readonly || ctx.shipHostState?.suppressChanges || ctx.shipHostState?.artworkEditing))) {
       return;
     }
 
@@ -3323,7 +3360,7 @@ export function installHostBridge(ctx) {
     modelChangeDebounce = setTimeout(function () {
       modelChangeDebounce = null;
       // 插件写入、宿主批量写入及托管只读状态都不能回传为用户编辑。
-      if (!runtimeState.updatingModel && !runtimeState.hostOperation && !(isManagedHost() && (ctx.shipHostState?.readonly || ctx.shipHostState?.suppressChanges))) {
+      if (!runtimeState.updatingModel && !runtimeState.hostOperation && !(isManagedHost() && (ctx.shipHostState?.readonly || ctx.shipHostState?.suppressChanges || ctx.shipHostState?.artworkEditing))) {
         var structural = pendingStructuralModelChange;
         pendingStructuralModelChange = false;
         emitHostEvent("eid-model-changed", { structural: structural });

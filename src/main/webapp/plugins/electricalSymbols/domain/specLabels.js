@@ -21,7 +21,8 @@ export function normalizeLabelItem(raw, fallbackId, fallbackText) {
   var height = 26;
   var align = "center";
   var boxed = false;
-  var topAligned = false;
+  var point = isObject(raw) && !!raw.pointAnchored;
+  var vertical = "middle";
   var rotation = 0;
 
   if (isObject(raw)) {
@@ -30,10 +31,10 @@ export function normalizeLabelItem(raw, fallbackId, fallbackText) {
     binding = trim(raw.binding || raw.field || raw.prop);
     x = toFloat(raw.x, x);
     y = toFloat(raw.y, y);
-    width = Math.max(40, toInt(raw.width, width));
-    height = Math.max(20, toInt(raw.height, height));
+    width = point ? Math.max(1, toFloat(raw.width, width)) : Math.max(40, toInt(raw.width, width));
+    height = point ? Math.max(1, toFloat(raw.height, height)) : Math.max(20, toInt(raw.height, height));
     align = normalizeLabelAlign(raw.align);
-    topAligned = raw.verticalAlign === "top";
+    if (raw.verticalAlign === "top" || raw.verticalAlign === "bottom") vertical = raw.verticalAlign;
     rotation = toFloat(raw.rotation, 0) % 360;
     boxed = raw.boxed === true || raw.boxed === 1 || raw.boxed === "1";
   } else {
@@ -44,15 +45,16 @@ export function normalizeLabelItem(raw, fallbackId, fallbackText) {
     id,
     text,
     binding,
-    x: clamp(x, -1.5, 2.5),
-    y: clamp(y, -1.5, 2.5),
+    x: point ? x : clamp(x, -1.5, 2.5),
+    y: point ? y : clamp(y, -1.5, 2.5),
     width,
     height,
     align,
     boxed,
     ...labelTypography(raw),
     ...(Number.isFinite(rotation) && rotation ? { rotation } : {}),
-    ...(topAligned ? { verticalAlign: "top" } : {}),
+    ...(point ? { pointAnchored: 1 } : {}),
+    ...(vertical !== "middle" ? { verticalAlign: vertical } : {}),
   };
 }
 

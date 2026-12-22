@@ -42,14 +42,14 @@ function makeBodyStyle(spec) {
 }
 
 function makeLabelStyle(label) {
-  var spacing = label.align == "left" ? 0 : 2;
+  var spacing = label.pointAnchored || label.align == "left" ? 0 : 2;
   var topAligned = label.verticalAlign === "top";
   return (
-    "text;part=1;html=1;whiteSpace=" + (topAligned ? "nowrap" : "wrap") + ";overflow=visible;" +
+    "text;part=1;html=1;whiteSpace=" + (label.pointAnchored || topAligned ? "nowrap" : "wrap") + ";overflow=visible;" +
     "strokeColor=none;strokeWidth=0;fillColor=none;" +
     "align=" +
     label.align +
-    ";verticalAlign=" + (topAligned ? "top" : "middle") + ";spacing=" +
+    ";verticalAlign=" + (topAligned ? "top" : label.verticalAlign === "bottom" ? "bottom" : "middle") + ";spacing=" +
     spacing +
     ";" + labelTypographyStyle(label) +
     (label.rotation ? "rotation=" + label.rotation + ";" : "") +

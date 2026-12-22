@@ -161,7 +161,7 @@ export function normalizeSpec(raw) {
     svg: deps.validateSvg(raw.svg),
     size: {
       width: Math.max(20, deps.toInt(size.width, 120)),
-      height: Math.max(20, deps.toInt(size.height, 80)),
+      height: Math.max(1, deps.toInt(size.height, 80)),
     },
     device: {
       name: deps.trim(device.name),
@@ -282,7 +282,7 @@ export function buildInstanceSpec(instanceData, template, sizeOverride) {
       ),
     ),
     height: Math.max(
-      20,
+      1,
       deps.toInt(
         sizeOverride != null ? sizeOverride.height : null,
         template.size.height,

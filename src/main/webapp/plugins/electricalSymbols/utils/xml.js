@@ -69,6 +69,6 @@ export function extractSvgSize(svg, toFloatFn, trimFn) {
 
   return {
     width: Math.max(20, Math.round(isNaN(width) ? 120 : width)),
-    height: Math.max(20, Math.round(isNaN(height) ? 80 : height)),
+    height: Math.max(1, Math.round(isNaN(height) ? 80 : height)),
   };
 }

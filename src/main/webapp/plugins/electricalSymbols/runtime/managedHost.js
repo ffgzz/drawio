@@ -19,7 +19,7 @@ export function configureManagedHost(ctx, payload) {
   return {managedHost: true, readonly: ctx.shipHostState.readonly};
 }
 export function requestManagedSave(ctx) {
-  if (!isManagedHost() || ctx.shipHostState?.readonly !== false || ctx.shipHostState?.suppressChanges) return;
+  if (!isManagedHost() || ctx.shipHostState?.readonly !== false || ctx.shipHostState?.suppressChanges || ctx.shipHostState?.artworkEditing) return;
   window.parent.postMessage(JSON.stringify({event: "eid-save-requested"}), managedHostOrigin());
 }
 export function installManagedHost(ctx) {

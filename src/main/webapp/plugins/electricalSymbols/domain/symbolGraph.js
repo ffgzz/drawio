@@ -345,7 +345,7 @@ export function createSymbolDomain() {
     if (geo != null) {
       spec.size = {
         width: Math.max(20, Math.round(geo.width)),
-        height: Math.max(20, Math.round(geo.height)),
+        height: Math.max(1, Math.round(geo.height)),
       };
     }
 
